@@ -1,587 +1,587 @@
-// Procedural Estadio Auralis stadium: mowed striped pitch, markings, 3D rippling goals, animated stands, LED boards, floodlights.
+// 2.5D Broadcast Estadio Auralis: projected striped pitch, regulation lines, tiered roofed stands, LED boards, and 3D rippling goals.
 
 import { PITCH, WORLD } from './config.js';
-import { createSeededRng } from './random.js';
+import { CrowdController } from './crowd.js';
 
 export class StadiumRenderer {
   constructor() {
-    this.pitchCache = null;
-    this.spectators = [];
-    this.banners = [];
-    this.#buildSpectators();
+    this.crowd = new CrowdController();
   }
 
-  #buildSpectators() {
-    const rng = createSeededRng(4207);
-    const skinTones = ['#f3d2b3', '#e0ac69', '#c68642', '#8d5524', '#f1c27d'];
-    const neutralClothes = ['#334155', '#475569', '#64748b', '#1e293b', '#e2e8f0'];
-
-    const addStand = (x0, y0, x1, y1, rows, cols, side, section) => {
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const u = (c + 0.5 + rng.range(-0.22, 0.22)) / cols;
-          const v = (r + 0.5 + rng.range(-0.18, 0.18)) / rows;
-          const x = x0 + (x1 - x0) * u;
-          const y = y0 + (y1 - y0) * v;
-          const loyaltyRoll = rng.next();
-          const allegiance = loyaltyRoll < 0.44
-            ? (side === 'home' ? 'home' : 'away')
-            : loyaltyRoll < 0.68
-              ? (side === 'home' ? 'away' : 'home')
-              : 'neutral';
-          this.spectators.push({
-            x,
-            y,
-            row: r,
-            section,
-            allegiance,
-            skin: rng.pick(skinTones),
-            neutral: rng.pick(neutralClothes),
-            phase: rng.range(0, Math.PI * 2),
-            hasScarf: rng.next() < 0.24,
-            waveOffset: (x / WORLD.width) * 4.5 + (y / WORLD.height) * 1.8,
-          });
-        }
-      }
-    };
-
-    // North & South main stands
-    addStand(WORLD.left - 36, 12, WORLD.centerX - 18, WORLD.top - 34, 4, 38, 'home', 'north');
-    addStand(WORLD.centerX + 18, 12, WORLD.right + 36, WORLD.top - 34, 4, 38, 'away', 'north');
-    addStand(WORLD.left - 36, WORLD.bottom + 34, WORLD.centerX - 18, WORLD.height - 12, 4, 38, 'home', 'south');
-    addStand(WORLD.centerX + 18, WORLD.bottom + 34, WORLD.right + 36, WORLD.height - 12, 4, 38, 'away', 'south');
-
-    // Deep multi-tier behind-goal terraces (West = Home End, East = Away End) filling full 16:9 width
-    addStand(14, WORLD.top - 10, WORLD.left - 66, WORLD.bottom + 10, 28, 6, 'home', 'west');
-    addStand(WORLD.right + 66, WORLD.top - 10, WORLD.width - 14, WORLD.bottom + 10, 28, 6, 'away', 'east');
+  step(dt, match) {
+    this.crowd.step(dt, match);
   }
 
-  #ensurePitchCache() {
-    if (this.pitchCache) return this.pitchCache;
-    const canvas = document.createElement('canvas');
-    canvas.width = WORLD.width;
-    canvas.height = WORLD.height;
-    const ctx = canvas.getContext('2d');
-
-    // Deep stadium bowl concrete deck
-    const bowlGrad = ctx.createRadialGradient(
-      WORLD.centerX,
-      WORLD.centerY,
-      PITCH.height * 0.45,
-      WORLD.centerX,
-      WORLD.centerY,
-      WORLD.width * 0.65,
-    );
-    bowlGrad.addColorStop(0, '#132033');
-    bowlGrad.addColorStop(1, '#080e19');
-    ctx.fillStyle = bowlGrad;
-    ctx.fillRect(0, 0, WORLD.width, WORLD.height);
-
-    // Concrete stand tiers
-    this.#drawStandStructure(ctx);
-
-    // Dark emerald turf apron surrounding the regulation pitch
-    const apronPad = 24;
-    ctx.fillStyle = '#144c2e';
-    ctx.fillRect(
-      WORLD.left - apronPad,
-      WORLD.top - apronPad,
-      PITCH.width + apronPad * 2,
-      PITCH.height + apronPad * 2,
-    );
-
-    // Alternating mowed grass stripes on regulation pitch
-    const stripeCount = 14;
-    const stripeW = PITCH.width / stripeCount;
-    for (let i = 0; i < stripeCount; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#1d7642' : '#22844b';
-      ctx.fillRect(WORLD.left + i * stripeW, WORLD.top, stripeW + 0.5, PITCH.height);
-    }
-
-    // Subtle horizontal cross-cut sheen for authentic stadium turf
-    const rowStripes = 8;
-    const rowH = PITCH.height / rowStripes;
-    for (let r = 0; r < rowStripes; r++) {
-      if (r % 2 === 0) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.024)';
-        ctx.fillRect(WORLD.left, WORLD.top + r * rowH, PITCH.width, rowH);
-      }
-    }
-
-    // Subtle grass grain texture
-    const rng = createSeededRng(909);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.045)';
-    for (let i = 0; i < 2400; i++) {
-      const gx = WORLD.left + rng.next() * PITCH.width;
-      const gy = WORLD.top + rng.next() * PITCH.height;
-      ctx.fillRect(gx, gy, 2, 2);
-    }
-
-    // Subtle goalmouth turf wear
-    for (const gx of [WORLD.left + 22, WORLD.right - 22]) {
-      const wear = ctx.createRadialGradient(gx, WORLD.centerY, 8, gx, WORLD.centerY, 64);
-      wear.addColorStop(0, 'rgba(130, 114, 72, 0.16)');
-      wear.addColorStop(1, 'rgba(130, 114, 72, 0)');
-      ctx.fillStyle = wear;
-      ctx.beginPath();
-      ctx.arc(gx, WORLD.centerY, 64, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Crisp regulation pitch chalk markings
-    this.#drawPitchLines(ctx);
-
-    // Technical area dugouts at south touchline
-    this.#drawDugouts(ctx);
-
-    this.pitchCache = canvas;
-    return canvas;
+  triggerGoalEruption(scoringTeam, clubColor, rng) {
+    this.crowd.triggerGoalEruption(scoringTeam, clubColor, rng);
   }
 
-  #drawStandStructure(ctx) {
-    // Tiered seating decks on all four sides
-    ctx.fillStyle = '#0e192b';
-    ctx.fillRect(WORLD.left - 44, 6, PITCH.width + 88, WORLD.top - 34);
-    ctx.fillRect(WORLD.left - 44, WORLD.bottom + 28, PITCH.width + 88, WORLD.height - WORLD.bottom - 34);
-    ctx.fillRect(6, WORLD.top - 14, WORLD.left - 64, PITCH.height + 28);
-    ctx.fillRect(WORLD.right + 58, WORLD.top - 14, WORLD.width - WORLD.right - 64, PITCH.height + 28);
+  renderBase(ctx, camera, match) {
+    // 1) Twilight stadium sky & tiered architectural bowl behind the pitch
+    this.#drawStadiumBowl(ctx, camera, match);
 
-    // Tier concrete step lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.065)';
-    ctx.lineWidth = 1.5;
-    for (let i = 1; i <= 4; i++) {
-      const yN = 10 + i * 20;
-      ctx.beginPath();
-      ctx.moveTo(WORLD.left - 40, yN);
-      ctx.lineTo(WORLD.right + 40, yN);
-      ctx.stroke();
+    // 2) Living tiered crowd, giant waving flags, ultras flares & flashes
+    this.crowd.render(ctx, camera, match);
 
-      const yS = WORLD.bottom + 30 + i * 20;
-      ctx.beginPath();
-      ctx.moveTo(WORLD.left - 40, yS);
-      ctx.lineTo(WORLD.right + 40, yS);
-      ctx.stroke();
-    }
+    // 3) Cantilevered North roof canopy & glowing fascia floodlight strip
+    this.#drawNorthRoofCanopy(ctx, camera, match);
 
-    // Vertical terrace tiers on East & West ends
-    for (let c = 1; c <= 5; c++) {
-      const xW = 12 + c * 28;
-      ctx.beginPath();
-      ctx.moveTo(xW, WORLD.top - 10);
-      ctx.lineTo(xW, WORLD.bottom + 10);
-      ctx.stroke();
+    // 4) Projected 2.5D trapezoid emerald striped turf & apron
+    this.#drawProjectedPitch(ctx, camera);
 
-      const xE = WORLD.width - 12 - c * 28;
-      ctx.beginPath();
-      ctx.moveTo(xE, WORLD.top - 10);
-      ctx.lineTo(xE, WORLD.bottom + 10);
-      ctx.stroke();
-    }
+    // 5) Crisp regulation chalk markings projected onto trapezoid surface
+    this.#drawPitchMarkings(ctx, camera);
 
-    // Center aisle walkways and behind-goal vomitories
-    ctx.fillStyle = '#1b283d';
-    ctx.fillRect(WORLD.centerX - 10, 6, 20, WORLD.top - 34);
-    ctx.fillRect(WORLD.centerX - 10, WORLD.bottom + 28, 20, WORLD.height - WORLD.bottom - 34);
-    ctx.fillRect(6, WORLD.centerY - 12, WORLD.left - 64, 24);
-    ctx.fillRect(WORLD.right + 58, WORLD.centerY - 12, WORLD.width - WORLD.right - 64, 24);
+    // 6) Perimeter LED advertising boards & supporter railing banners
+    this.#drawLedBoards(ctx, camera, match);
+    this.#drawSupporterBanners(ctx, camera, match);
 
-    // Corner concrete floodlight bases
-    ctx.fillStyle = '#162338';
-    ctx.fillRect(6, 6, WORLD.left - 56, WORLD.top - 28);
-    ctx.fillRect(WORLD.right + 50, 6, WORLD.width - WORLD.right - 56, WORLD.top - 28);
-    ctx.fillRect(6, WORLD.bottom + 22, WORLD.left - 56, WORLD.height - WORLD.bottom - 28);
-    ctx.fillRect(WORLD.right + 50, WORLD.bottom + 22, WORLD.width - WORLD.right - 56, WORLD.height - WORLD.bottom - 28);
+    // 7) Vertical 3D fluttering corner flags
+    this.#drawCornerFlags(ctx, camera, match.elapsedTime);
   }
 
-  #drawPitchLines(ctx) {
+  renderGoals(ctx, camera, match) {
+    this.#drawGoal3D(ctx, camera, 'left', match.nets.left, match.homeClub.primary);
+    this.#drawGoal3D(ctx, camera, 'right', match.nets.right, match.awayClub.primary);
+  }
+
+  renderFloodlightAtmosphere(ctx, camera, match) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(248, 252, 250, 0.88)';
-    ctx.fillStyle = 'rgba(248, 252, 250, 0.92)';
-    ctx.lineWidth = 3;
-
-    // Outer boundary
-    ctx.strokeRect(WORLD.left, WORLD.top, PITCH.width, PITCH.height);
-
-    // Halfway line & center circle
-    ctx.beginPath();
-    ctx.moveTo(WORLD.centerX, WORLD.top);
-    ctx.lineTo(WORLD.centerX, WORLD.bottom);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(WORLD.centerX, WORLD.centerY, PITCH.centerCircleRadius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(WORLD.centerX, WORLD.centerY, 5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Left penalty area, goal area, spot & arc
-    const paTop = WORLD.centerY - PITCH.penaltyAreaHeight * 0.5;
-    const gaTop = WORLD.centerY - PITCH.goalAreaHeight * 0.5;
-    ctx.strokeRect(WORLD.left, paTop, PITCH.penaltyAreaWidth, PITCH.penaltyAreaHeight);
-    ctx.strokeRect(WORLD.left, gaTop, PITCH.goalAreaWidth, PITCH.goalAreaHeight);
-    ctx.beginPath();
-    ctx.arc(WORLD.left + PITCH.penaltySpotDist, WORLD.centerY, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(WORLD.left + PITCH.penaltySpotDist, WORLD.centerY, 82, -0.76, 0.76);
-    ctx.stroke();
-
-    // Right penalty area, goal area, spot & arc
-    ctx.strokeRect(WORLD.right - PITCH.penaltyAreaWidth, paTop, PITCH.penaltyAreaWidth, PITCH.penaltyAreaHeight);
-    ctx.strokeRect(WORLD.right - PITCH.goalAreaWidth, gaTop, PITCH.goalAreaWidth, PITCH.goalAreaHeight);
-    ctx.beginPath();
-    ctx.arc(WORLD.right - PITCH.penaltySpotDist, WORLD.centerY, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(WORLD.right - PITCH.penaltySpotDist, WORLD.centerY, 82, Math.PI - 0.76, Math.PI + 0.76);
-    ctx.stroke();
-
-    // Four corner arcs
-    const r = PITCH.cornerArcRadius;
-    ctx.beginPath();
-    ctx.arc(WORLD.left, WORLD.top, r, 0, Math.PI * 0.5);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(WORLD.right, WORLD.top, r, Math.PI * 0.5, Math.PI);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(WORLD.right, WORLD.bottom, r, Math.PI, Math.PI * 1.5);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(WORLD.left, WORLD.bottom, r, Math.PI * 1.5, Math.PI * 2);
-    ctx.stroke();
-
-    // Subtle pitch-side turf emblem at midfield apron
-    ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.textAlign = 'center';
-    ctx.fillText('ESTADIO AURALIS', WORLD.centerX, WORLD.top - 8);
-    ctx.restore();
-  }
-
-  #drawDugouts(ctx) {
-    for (const dx of [WORLD.centerX - 165, WORLD.centerX + 55]) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(dx, WORLD.bottom + 8, 110, 14);
-      ctx.strokeRect(dx, WORLD.bottom + 8, 110, 14);
-    }
-  }
-
-  renderBase(ctx, match) {
-    const cache = this.#ensurePitchCache();
-    ctx.drawImage(cache, 0, 0);
-
-    // Animated stadium crowd reacting to excitement & goal Mexican wave
-    this.#drawSpectators(ctx, match);
-
-    // Supporter railing banners behind both goals
-    this.#drawSupporterBanners(ctx, match);
-
-    // Animated perimeter LED boards
-    this.#drawLedBoards(ctx, match);
-
-    // Fluttering corner flags
-    this.#drawCornerFlags(ctx, match.elapsedTime);
-  }
-
-  #drawSupporterBanners(ctx, match) {
-    ctx.save();
-    // West Home End vertical railing banner
-    const drawEndBanner = (x, color, textColor, label) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, WORLD.top + 60, 12, 185);
-      ctx.fillRect(x, WORLD.bottom - 245, 12, 185);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x, WORLD.top + 60, 12, 185);
-      ctx.strokeRect(x, WORLD.bottom - 245, 12, 185);
-
-      ctx.font = '900 8px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = textColor;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      for (const cy of [WORLD.top + 152, WORLD.bottom - 152]) {
-        ctx.save();
-        ctx.translate(x + 6, cy);
-        ctx.rotate(-Math.PI * 0.5);
-        ctx.fillText(label, 0, 0);
-        ctx.restore();
-      }
-    };
-
-    drawEndBanner(WORLD.left - 62, match.homeClub.primary, match.homeClub.secondary, `${match.homeClub.name.toUpperCase()} ULTRAS`);
-    drawEndBanner(WORLD.right + 50, match.awayClub.primary, match.awayClub.secondary, `${match.awayClub.name.toUpperCase()} END`);
-    ctx.restore();
-  }
-
-  renderGoals(ctx, match) {
-    this.#drawGoal(ctx, 'left', match.nets.left, match.homeClub.primary);
-    this.#drawGoal(ctx, 'right', match.nets.right, match.awayClub.primary);
-  }
-
-  renderFloodlightAtmosphere(ctx, match) {
-    ctx.save();
-    const corners = [
-      { x: 18, y: 18, tx: WORLD.left + 210, ty: WORLD.top + 170 },
-      { x: WORLD.width - 18, y: 18, tx: WORLD.right - 210, ty: WORLD.top + 170 },
-      { x: 18, y: WORLD.height - 18, tx: WORLD.left + 210, ty: WORLD.bottom - 170 },
-      { x: WORLD.width - 18, y: WORLD.height - 18, tx: WORLD.right - 210, ty: WORLD.bottom - 170 },
+    const pylons = [
+      { x: WORLD.left - 180, y: WORLD.top - 110, z: 145, tx: WORLD.left + 210, ty: WORLD.top + 170 },
+      { x: WORLD.right + 180, y: WORLD.top - 110, z: 145, tx: WORLD.right - 210, ty: WORLD.top + 170 },
+      { x: WORLD.left - 190, y: WORLD.bottom + 50, z: 120, tx: WORLD.left + 220, ty: WORLD.bottom - 160 },
+      { x: WORLD.right + 190, y: WORLD.bottom + 50, z: 120, tx: WORLD.right - 220, ty: WORLD.bottom - 160 },
     ];
+    const boost = match.crowdWave > 0.1 ? 0.12 : 0.07;
 
-    const boost = match.crowdWave > 0.1 ? 0.11 : 0.065;
-    for (const lamp of corners) {
-      const grad = ctx.createRadialGradient(lamp.x, lamp.y, 12, lamp.tx, lamp.ty, 460);
-      grad.addColorStop(0, `rgba(255, 249, 224, ${boost * 1.9})`);
-      grad.addColorStop(0.45, `rgba(219, 234, 254, ${boost})`);
+    for (const lamp of pylons) {
+      const src = camera.project(lamp.x, lamp.y, lamp.z);
+      const tgt = camera.project(lamp.tx, lamp.ty, 0);
+      const rad = 360 * tgt.scale;
+
+      // Volumetric twilight beam cone onto pitch
+      const grad = ctx.createRadialGradient(src.x, src.y, 10, tgt.x, tgt.y, rad);
+      grad.addColorStop(0, `rgba(255, 251, 232, ${boost * 2.1})`);
+      grad.addColorStop(0.42, `rgba(219, 234, 254, ${boost})`);
       grad.addColorStop(1, 'rgba(219, 234, 254, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(lamp.tx, lamp.ty, 460, 0, Math.PI * 2);
+      ctx.arc(tgt.x, tgt.y, rad, 0, Math.PI * 2);
       ctx.fill();
 
-      // Floodlight tower housing bulb cluster
-      ctx.fillStyle = '#fffbeb';
+      // Steel pylon mast + glowing warm floodlight head
+      const base = camera.project(lamp.x, lamp.y, 0);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 3 * src.scale;
       ctx.beginPath();
-      ctx.arc(lamp.x, lamp.y, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(src.x, src.y);
+      ctx.stroke();
+
+      const flare = ctx.createRadialGradient(src.x, src.y, 2, src.x, src.y, 34 * src.scale);
+      flare.addColorStop(0, 'rgba(255, 253, 235, 0.95)');
+      flare.addColorStop(0.35, 'rgba(254, 240, 138, 0.42)');
+      flare.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = flare;
       ctx.beginPath();
-      ctx.arc(lamp.x, lamp.y, 24, 0, Math.PI * 2);
+      ctx.arc(src.x, src.y, 34 * src.scale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
 
-  #drawSpectators(ctx, match) {
-    const t = match.elapsedTime;
-    const excitement = match.crowdExcitement;
-    const wave = match.crowdWave;
-    const homeCol = match.homeClub.primary;
-    const awayCol = match.awayClub.primary;
-
-    for (let i = 0; i < this.spectators.length; i++) {
-      const fan = this.spectators[i];
-      const wavePulse = wave > 0 ? Math.max(0, Math.sin(t * 11 - fan.waveOffset)) * wave * 7.5 : 0;
-      const bounce = Math.abs(Math.sin(t * (3.2 + excitement * 5.2) + fan.phase)) * (1.2 + excitement * 3.4) + wavePulse;
-
-      const drawX = fan.x;
-      const drawY = fan.y - bounce;
-
-      const shirt = fan.allegiance === 'home'
-        ? homeCol
-        : fan.allegiance === 'away'
-          ? awayCol
-          : fan.neutral;
-
-      // Body / jersey
-      ctx.fillStyle = shirt;
-      ctx.beginPath();
-      ctx.ellipse(drawX, drawY + 2, 5.2, 4.0, 0, 0, Math.PI * 2);
+  #fillQuad(ctx, camera, p1, p2, p3, p4, fillStyle, strokeStyle = null, lineWidth = 1) {
+    const a = camera.project(p1[0], p1[1], p1[2] || 0);
+    const b = camera.project(p2[0], p2[1], p2[2] || 0);
+    const c = camera.project(p3[0], p3[1], p3[2] || 0);
+    const d = camera.project(p4[0], p4[1], p4[2] || 0);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
       ctx.fill();
-
-      // Head
-      ctx.fillStyle = fan.skin;
-      ctx.beginPath();
-      ctx.arc(drawX, drawY - 2.6, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Raised scarf/flag during excitement or goals
-      if (fan.hasScarf && (excitement > 0.55 || wave > 0.08)) {
-        const sway = Math.sin(t * 12 + fan.phase) * 3.5;
-        ctx.strokeStyle = shirt;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(drawX - 4, drawY - 5);
-        ctx.lineTo(drawX + 4 + sway, drawY - 8 - wavePulse * 0.4);
-        ctx.stroke();
-      }
+    }
+    if (strokeStyle) {
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
     }
   }
 
-  #drawLedBoards(ctx, match) {
-    const isGoalAlert = match.phase === 'goal' || match.ledAlertTimer > 0;
-    const flash = Math.sin(match.elapsedTime * 14) > 0;
-    const stripYTop = WORLD.top - 29;
-    const stripYBot = WORLD.bottom + 24;
-    const stripH = 10;
+  #drawStadiumBowl(ctx, camera, match) {
+    // North towering tiered stand concrete deck
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 90, WORLD.top - 134, 90],
+      [WORLD.right + 90, WORLD.top - 134, 90],
+      [WORLD.right + 90, WORLD.top - 30, 0],
+      [WORLD.left - 90, WORLD.top - 30, 0],
+      '#0e1a2e', 'rgba(255,255,255,0.08)', 1.2,
+    );
 
-    for (const y of [stripYTop, stripYBot]) {
-      ctx.fillStyle = isGoalAlert && match.phase === 'goal'
-        ? (flash ? '#f5b700' : '#0b1930')
-        : '#0b1629';
-      ctx.fillRect(WORLD.left - 8, y, PITCH.width + 16, stripH);
-
-      ctx.strokeStyle = isGoalAlert && match.phase === 'goal'
-        ? '#fde047'
-        : 'rgba(56, 189, 248, 0.35)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(WORLD.left - 8, y, PITCH.width + 16, stripH);
-
-      ctx.save();
+    // Horizontal concrete riser lines on North grandstand
+    for (let r = 1; r <= 5; r++) {
+      const t = r / 6;
+      const y = WORLD.top - 30 - t * 104;
+      const z = t * 88;
+      const a = camera.project(WORLD.left - 85, y, z);
+      const b = camera.project(WORLD.right + 85, y, z);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.rect(WORLD.left - 6, y, PITCH.width + 12, stripH);
-      ctx.clip();
-
-      const msg = isGoalAlert && match.ledAlertText
-        ? `   ★   ${match.ledAlertText}   ★   `
-        : `   ESTADIO AURALIS  ·  ${match.homeClub.name.toUpperCase()} vs ${match.awayClub.name.toUpperCase()}  ·  AURALIS CUP MATCHDAY   `;
-      const scroll = (match.elapsedTime * (match.phase === 'goal' ? 140 : 48)) % 420;
-      ctx.font = '800 8px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = isGoalAlert && match.phase === 'goal'
-        ? (flash ? '#0b1322' : '#fde047')
-        : '#7dd3fc';
-      ctx.textBaseline = 'middle';
-      for (let x = WORLD.left - scroll; x < WORLD.right + 420; x += 420) {
-        ctx.fillText(msg, x, y + stripH * 0.54);
-      }
-      ctx.restore();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
     }
+
+    // West & East behind-goal terraced stands
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 245, WORLD.top - 28, 46],
+      [WORLD.left - 58, WORLD.top - 28, 0],
+      [WORLD.left - 58, WORLD.bottom + 24, 0],
+      [WORLD.left - 245, WORLD.bottom + 24, 46],
+      '#0d182b', 'rgba(255,255,255,0.07)', 1,
+    );
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.right + 58, WORLD.top - 28, 0],
+      [WORLD.right + 245, WORLD.top - 28, 46],
+      [WORLD.right + 245, WORLD.bottom + 24, 46],
+      [WORLD.right + 58, WORLD.bottom + 24, 0],
+      '#0d182b', 'rgba(255,255,255,0.07)', 1,
+    );
+
+    // Dugouts along near south apron
+    for (const dx of [WORLD.centerX - 180, WORLD.centerX + 70]) {
+      this.#fillQuad(
+        ctx, camera,
+        [dx, WORLD.bottom + 14, 10],
+        [dx + 110, WORLD.bottom + 14, 10],
+        [dx + 110, WORLD.bottom + 30, 0],
+        [dx, WORLD.bottom + 30, 0],
+        'rgba(15, 23, 42, 0.9)', 'rgba(148, 163, 184, 0.35)', 1.2,
+      );
+    }
+
+    // Center aisle staircase on North stand
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.centerX - 16, WORLD.top - 134, 90],
+      [WORLD.centerX + 16, WORLD.top - 134, 90],
+      [WORLD.centerX + 16, WORLD.top - 30, 0],
+      [WORLD.centerX - 16, WORLD.top - 30, 0],
+      '#1e293b',
+    );
   }
 
-  #drawCornerFlags(ctx, elapsed) {
+  #drawNorthRoofCanopy(ctx, camera, match) {
+    // Sleek cantilevered stadium roof shadow & fascia above North stand
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 110, WORLD.top - 148, 128],
+      [WORLD.right + 110, WORLD.top - 148, 128],
+      [WORLD.right + 110, WORLD.top - 116, 98],
+      [WORLD.left - 110, WORLD.top - 116, 98],
+      '#091222', 'rgba(148, 163, 184, 0.24)', 1.5,
+    );
+
+    // Glowing roof LED light strip
+    const l0 = camera.project(WORLD.left - 96, WORLD.top - 116, 97);
+    const l1 = camera.project(WORLD.right + 96, WORLD.top - 116, 97);
+    ctx.strokeStyle = match.phase === 'goal' ? '#fde047' : 'rgba(186, 230, 253, 0.55)';
+    ctx.lineWidth = match.phase === 'goal' ? 3.2 : 2;
+    ctx.beginPath();
+    ctx.moveTo(l0.x, l0.y);
+    ctx.lineTo(l1.x, l1.y);
+    ctx.stroke();
+  }
+
+  #drawProjectedPitch(ctx, camera) {
+    // Outer dark emerald turf surround apron
+    const padX = 56;
+    const padY = 28;
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - padX, WORLD.top - padY, 0],
+      [WORLD.right + padX, WORLD.top - padY, 0],
+      [WORLD.right + padX, WORLD.bottom + padY, 0],
+      [WORLD.left - padX, WORLD.bottom + padY, 0],
+      '#124b2c',
+    );
+
+    // 14 alternating mowed grass stripes projected cleanly in perspective
+    const stripes = 14;
+    const stripeW = PITCH.width / stripes;
+    for (let i = 0; i < stripes; i++) {
+      const x0 = WORLD.left + i * stripeW;
+      const x1 = x0 + stripeW + 0.6;
+      this.#fillQuad(
+        ctx, camera,
+        [x0, WORLD.top, 0],
+        [x1, WORLD.top, 0],
+        [x1, WORLD.bottom, 0],
+        [x0, WORLD.bottom, 0],
+        i % 2 === 0 ? '#1b7a43' : '#238c4e',
+      );
+    }
+
+    // Subtle cross-cut stadium sheen bands
+    const rows = 6;
+    const rowH = PITCH.height / rows;
+    for (let r = 0; r < rows; r += 2) {
+      const y0 = WORLD.top + r * rowH;
+      const y1 = y0 + rowH;
+      this.#fillQuad(
+        ctx, camera,
+        [WORLD.left, y0, 0],
+        [WORLD.right, y0, 0],
+        [WORLD.right, y1, 0],
+        [WORLD.left, y1, 0],
+        'rgba(255, 255, 255, 0.028)',
+      );
+    }
+
+    // Warm floodlit center-pitch luminance bloom
+    const c = camera.project(WORLD.centerX, WORLD.centerY, 0);
+    const bloom = ctx.createRadialGradient(c.x, c.y, 40, c.x, c.y, 520 * c.scale);
+    bloom.addColorStop(0, 'rgba(255, 253, 232, 0.08)');
+    bloom.addColorStop(1, 'rgba(0, 0, 0, 0.14)');
+    ctx.fillStyle = bloom;
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left, WORLD.top, 0],
+      [WORLD.right, WORLD.top, 0],
+      [WORLD.right, WORLD.bottom, 0],
+      [WORLD.left, WORLD.bottom, 0],
+      bloom,
+    );
+  }
+
+  #drawPitchMarkings(ctx, camera) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(248, 252, 250, 0.92)';
+    ctx.fillStyle = 'rgba(248, 252, 250, 0.95)';
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+
+    const line = (x0, y0, x1, y1) => {
+      const a = camera.project(x0, y0, 0);
+      const b = camera.project(x1, y1, 0);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    };
+
+    const rect = (x, y, w, h) => {
+      this.#fillQuad(ctx, camera, [x, y, 0], [x + w, y, 0], [x + w, y + h, 0], [x, y + h, 0], null, 'rgba(248,252,250,0.92)', 2.5);
+    };
+
+    const arc = (cx, cy, r, a0, a1, steps = 32) => {
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = a0 + (a1 - a0) * (i / steps);
+        const p = camera.project(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0);
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    };
+
+    const spot = (cx, cy, r = 4.2) => {
+      const p = camera.project(cx, cy, 0);
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * p.scale, r * p.scale * camera.yTilt, 0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    // Pitch touchlines & goal lines
+    rect(WORLD.left, WORLD.top, PITCH.width, PITCH.height);
+
+    // Halfway line, center circle, center spot
+    line(WORLD.centerX, WORLD.top, WORLD.centerX, WORLD.bottom);
+    arc(WORLD.centerX, WORLD.centerY, PITCH.centerCircleRadius, 0, Math.PI * 2, 48);
+    spot(WORLD.centerX, WORLD.centerY, 5);
+
+    // Penalty areas, 6-yard boxes, penalty spots, penalty arcs
+    const paTop = WORLD.centerY - PITCH.penaltyAreaHeight * 0.5;
+    const gaTop = WORLD.centerY - PITCH.goalAreaHeight * 0.5;
+    rect(WORLD.left, paTop, PITCH.penaltyAreaWidth, PITCH.penaltyAreaHeight);
+    rect(WORLD.left, gaTop, PITCH.goalAreaWidth, PITCH.goalAreaHeight);
+    spot(WORLD.left + PITCH.penaltySpotDist, WORLD.centerY);
+    arc(WORLD.left + PITCH.penaltySpotDist, WORLD.centerY, 82, -0.76, 0.76, 20);
+
+    rect(WORLD.right - PITCH.penaltyAreaWidth, paTop, PITCH.penaltyAreaWidth, PITCH.penaltyAreaHeight);
+    rect(WORLD.right - PITCH.goalAreaWidth, gaTop, PITCH.goalAreaWidth, PITCH.goalAreaHeight);
+    spot(WORLD.right - PITCH.penaltySpotDist, WORLD.centerY);
+    arc(WORLD.right - PITCH.penaltySpotDist, WORLD.centerY, 82, Math.PI - 0.76, Math.PI + 0.76, 20);
+
+    // Corner arcs
+    const cr = PITCH.cornerArcRadius;
+    arc(WORLD.left, WORLD.top, cr, 0, Math.PI * 0.5, 10);
+    arc(WORLD.right, WORLD.top, cr, Math.PI * 0.5, Math.PI, 10);
+    arc(WORLD.right, WORLD.bottom, cr, Math.PI, Math.PI * 1.5, 10);
+    arc(WORLD.left, WORLD.bottom, cr, Math.PI * 1.5, Math.PI * 2, 10);
+
+    ctx.restore();
+  }
+
+  #drawLedBoards(ctx, camera, match) {
+    const isGoal = match.phase === 'goal';
+    const flash = Math.sin(match.elapsedTime * 15) > 0;
+    const boardY = WORLD.top - 29;
+    const boardH = 14;
+
+    const bg = isGoal ? (flash ? '#f5b700' : '#0b1830') : '#0a1426';
+    const border = isGoal ? '#fde047' : 'rgba(56, 189, 248, 0.45)';
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 18, boardY, boardH],
+      [WORLD.right + 18, boardY, boardH],
+      [WORLD.right + 18, boardY, 0],
+      [WORLD.left - 18, boardY, 0],
+      bg, border, 1.3,
+    );
+
+    // Crisp LED message text along far touchline board
+    const mid = camera.project(WORLD.centerX, boardY, boardH * 0.5);
+    const leftP = camera.project(WORLD.left, boardY, boardH * 0.5);
+    const rightP = camera.project(WORLD.right, boardY, boardH * 0.5);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(leftP.x, mid.y - 9, rightP.x - leftP.x, 18);
+    ctx.clip();
+
+    const msg = isGoal && match.ledAlertText
+      ? `  ★  ${match.ledAlertText}  ★  `
+      : `  ESTADIO AURALIS  ·  ${match.homeClub.name.toUpperCase()} vs ${match.awayClub.name.toUpperCase()}  ·  AURALIS CUP  `;
+    const scroll = (match.elapsedTime * (isGoal ? 130 : 42)) % 340;
+    ctx.font = `900 ${Math.max(8, Math.round(9.5 * mid.scale))}px "Segoe UI", system-ui, sans-serif`;
+    ctx.fillStyle = isGoal ? (flash ? '#0b1322' : '#fde047') : '#7dd3fc';
+    ctx.textBaseline = 'middle';
+    for (let x = leftP.x - scroll; x < rightP.x + 340; x += 340) {
+      ctx.fillText(msg, x, mid.y + 0.5);
+    }
+    ctx.restore();
+  }
+
+  #drawSupporterBanners(ctx, camera, match) {
+    // Bold club banners flanking behind-goal railings
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 58, WORLD.top + 30, 12],
+      [WORLD.left - 58, WORLD.goalTop - 18, 12],
+      [WORLD.left - 58, WORLD.goalTop - 18, 0],
+      [WORLD.left - 58, WORLD.top + 30, 0],
+      match.homeClub.primary, 'rgba(255,255,255,0.4)', 1,
+    );
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.left - 58, WORLD.goalBottom + 18, 12],
+      [WORLD.left - 58, WORLD.bottom - 30, 12],
+      [WORLD.left - 58, WORLD.bottom - 30, 0],
+      [WORLD.left - 58, WORLD.goalBottom + 18, 0],
+      match.homeClub.primary, 'rgba(255,255,255,0.4)', 1,
+    );
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.right + 58, WORLD.top + 30, 12],
+      [WORLD.right + 58, WORLD.goalTop - 18, 12],
+      [WORLD.right + 58, WORLD.goalTop - 18, 0],
+      [WORLD.right + 58, WORLD.top + 30, 0],
+      match.awayClub.primary, 'rgba(255,255,255,0.4)', 1,
+    );
+    this.#fillQuad(
+      ctx, camera,
+      [WORLD.right + 58, WORLD.goalBottom + 18, 12],
+      [WORLD.right + 58, WORLD.bottom - 30, 12],
+      [WORLD.right + 58, WORLD.bottom - 30, 0],
+      [WORLD.right + 58, WORLD.goalBottom + 18, 0],
+      match.awayClub.primary, 'rgba(255,255,255,0.4)', 1,
+    );
+  }
+
+  #drawCornerFlags(ctx, camera, elapsed) {
     const corners = [
-      { x: WORLD.left, y: WORLD.top },
-      { x: WORLD.right, y: WORLD.top },
-      { x: WORLD.left, y: WORLD.bottom },
-      { x: WORLD.right, y: WORLD.bottom },
+      [WORLD.left, WORLD.top],
+      [WORLD.right, WORLD.top],
+      [WORLD.left, WORLD.bottom],
+      [WORLD.right, WORLD.bottom],
     ];
     for (let i = 0; i < corners.length; i++) {
-      const c = corners[i];
-      const wave = Math.sin(elapsed * 7 + i * 1.4) * 3;
+      const [cx, cy] = corners[i];
+      const base = camera.project(cx, cy, 0);
+      const top = camera.project(cx, cy, 24);
+      const wave = Math.sin(elapsed * 7.5 + i * 1.3) * 3.2 * top.scale;
+
       ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(1.5, 2 * base.scale);
       ctx.beginPath();
-      ctx.moveTo(c.x, c.y);
-      ctx.lineTo(c.x, c.y - 16);
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
       ctx.stroke();
 
       ctx.fillStyle = '#f5b700';
       ctx.beginPath();
-      ctx.moveTo(c.x, c.y - 16);
-      ctx.lineTo(c.x + 11, c.y - 13 + wave);
-      ctx.lineTo(c.x, c.y - 9);
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(top.x + 12 * top.scale, top.y + 3 * top.scale + wave);
+      ctx.lineTo(top.x, top.y + 7.5 * top.scale);
       ctx.closePath();
       ctx.fill();
     }
   }
 
-  #drawGoal(ctx, side, netState, accentColor) {
+  #drawGoal3D(ctx, camera, side, netState, accentColor) {
     const isLeft = side === 'left';
     const lineX = isLeft ? WORLD.left : WORLD.right;
     const dir = isLeft ? -1 : 1;
     const depth = PITCH.goalDepth;
-    const lift = 22; // 2.5D vertical crossbar offset
-    const bulge = netState.bulge;
-    const impactY = netState.impactY;
-
+    const height = PITCH.goalHeight;
     const topY = WORLD.goalTop;
     const botY = WORLD.goalBottom;
+    const bulge = netState.bulge;
+    const impactY = netState.impactY;
+    const impactZ = netState.impactZ;
+
+    const deform = (xNorm, yPos, zPos) => {
+      const dy = Math.abs(yPos - impactY) / (PITCH.goalWidth * 0.65);
+      const dz = Math.abs(zPos - impactZ) / (height * 0.9);
+      const falloff = Math.max(0, 1 - Math.hypot(dy, dz * 0.7));
+      return dir * bulge * falloff * xNorm * 1.15;
+    };
 
     ctx.save();
 
-    // Shadow inside goal mouth and crisp turf drop shadow for the 3D frame
-    ctx.fillStyle = 'rgba(4, 14, 10, 0.36)';
-    ctx.fillRect(
-      isLeft ? lineX - depth : lineX,
-      topY,
-      depth,
-      PITCH.goalWidth,
+    // Ground shadow inside the goal frame
+    this.#fillQuad(
+      ctx, camera,
+      [lineX, topY, 0],
+      [lineX + dir * depth, topY, 0],
+      [lineX + dir * depth, botY, 0],
+      [lineX, botY, 0],
+      'rgba(4, 16, 10, 0.34)',
     );
 
-    // Subtle crossbar/post shadow projected onto the grass
-    ctx.strokeStyle = 'rgba(4, 12, 8, 0.28)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(lineX + dir * 6, topY + 6);
-    ctx.lineTo(lineX + dir * 6, botY + 6);
-    ctx.stroke();
+    // 3D Back Net Mesh (vertical & horizontal strands with spring ripple!)
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.48)';
+    ctx.lineWidth = 1.15;
+    const ySteps = 10;
+    const zSteps = 6;
+    const xSteps = 4;
 
-    // Spring-deformed white net mesh
-    ctx.strokeStyle = 'rgba(241, 245, 249, 0.5)';
-    ctx.lineWidth = 1.25;
-
-    const rows = 10;
-    const cols = 6;
-    const deformAt = (xNorm, yPos) => {
-      const distY = Math.abs(yPos - impactY);
-      const yFactor = Math.max(0, 1 - distY / (PITCH.goalWidth * 0.68));
-      return dir * bulge * yFactor * xNorm * 1.05;
-    };
-
-    // Horizontal net strands (from front line to back stanchion)
-    for (let r = 0; r <= rows; r++) {
-      const t = r / rows;
-      const yBase = topY + PITCH.goalWidth * t;
+    // Back wall horizontal strands
+    for (let zi = 0; zi <= zSteps; zi++) {
+      const z = (zi / zSteps) * height;
+      const backDepth = depth * (1 - (zi / zSteps) * 0.2);
       ctx.beginPath();
-      for (let c = 0; c <= cols; c++) {
-        const cn = c / cols;
-        const x = lineX + dir * depth * cn + deformAt(cn, yBase);
-        const y = yBase - lift * (1 - cn * 0.45);
-        if (c === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      for (let yi = 0; yi <= ySteps; yi++) {
+        const y = topY + (yi / ySteps) * PITCH.goalWidth;
+        const p = camera.project(lineX + dir * backDepth + deform(1, y, z), y, z);
+        if (yi === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
       }
       ctx.stroke();
     }
 
-    // Vertical net strands
-    for (let c = 1; c <= cols; c++) {
-      const cn = c / cols;
+    // Back wall vertical strands
+    for (let yi = 0; yi <= ySteps; yi++) {
+      const y = topY + (yi / ySteps) * PITCH.goalWidth;
       ctx.beginPath();
-      for (let r = 0; r <= rows; r++) {
-        const t = r / rows;
-        const yBase = topY + PITCH.goalWidth * t;
-        const x = lineX + dir * depth * cn + deformAt(cn, yBase);
-        const y = yBase - lift * (1 - cn * 0.45);
-        if (r === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      for (let zi = 0; zi <= zSteps; zi++) {
+        const z = (zi / zSteps) * height;
+        const backDepth = depth * (1 - (zi / zSteps) * 0.2);
+        const p = camera.project(lineX + dir * backDepth + deform(1, y, z), y, z);
+        if (zi === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
       }
       ctx.stroke();
     }
 
-    // Back stanchion support frame
+    // Roof net strands connecting crossbar to top-back bar
+    for (let yi = 0; yi <= ySteps; yi++) {
+      const y = topY + (yi / ySteps) * PITCH.goalWidth;
+      const f = camera.project(lineX, y, height);
+      const b = camera.project(lineX + dir * depth * 0.8 + deform(0.9, y, height), y, height);
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    for (let xi = 1; xi < xSteps; xi++) {
+      const xn = xi / xSteps;
+      ctx.beginPath();
+      for (let yi = 0; yi <= ySteps; yi++) {
+        const y = topY + (yi / ySteps) * PITCH.goalWidth;
+        const p = camera.project(lineX + dir * depth * 0.8 * xn + deform(xn, y, height), y, height);
+        if (yi === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+
+    // Side nets (top side & bottom side)
+    for (const sy of [topY, botY]) {
+      for (let zi = 1; zi < zSteps; zi++) {
+        const z = (zi / zSteps) * height;
+        const backDepth = depth * (1 - (zi / zSteps) * 0.2);
+        const f = camera.project(lineX, sy, z);
+        const b = camera.project(lineX + dir * backDepth, sy, z);
+        ctx.beginPath();
+        ctx.moveTo(f.x, f.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // Club-colored rear stanchion bar
+    const bt0 = camera.project(lineX + dir * depth * 0.8, topY, height);
+    const bt1 = camera.project(lineX + dir * depth * 0.8, botY, height);
+    const bb0 = camera.project(lineX + dir * depth, topY, 0);
+    const bb1 = camera.project(lineX + dir * depth, botY, 0);
     ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(lineX + dir * depth, topY - lift * 0.55);
-    ctx.lineTo(lineX + dir * depth, botY - lift * 0.55);
+    ctx.moveTo(bb0.x, bb0.y);
+    ctx.lineTo(bt0.x, bt0.y);
+    ctx.lineTo(bt1.x, bt1.y);
+    ctx.lineTo(bb1.x, bb1.y);
     ctx.stroke();
 
-    // Metallic white goalposts and elevated crossbar
-    ctx.strokeStyle = '#f8fafc';
+    // Metallic white 3D front posts, elevated crossbar, and side supports
+    const fp0 = camera.project(lineX, topY, 0);
+    const fc0 = camera.project(lineX, topY, height);
+    const fc1 = camera.project(lineX, botY, height);
+    const fp1 = camera.project(lineX, botY, 0);
+
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Top & bottom side roof bars
+    // Top & bottom side roof arms
+    ctx.lineWidth = 3.4;
     ctx.beginPath();
-    ctx.moveTo(lineX, topY - lift);
-    ctx.lineTo(lineX + dir * depth, topY - lift * 0.55);
-    ctx.lineTo(lineX + dir * depth, topY);
-    ctx.moveTo(lineX, botY - lift);
-    ctx.lineTo(lineX + dir * depth, botY - lift * 0.55);
-    ctx.lineTo(lineX + dir * depth, botY);
+    ctx.moveTo(fc0.x, fc0.y);
+    ctx.lineTo(bt0.x, bt0.y);
+    ctx.moveTo(fc1.x, fc1.y);
+    ctx.lineTo(bt1.x, bt1.y);
     ctx.stroke();
 
-    // Front posts & crossbar (brightest)
-    ctx.lineWidth = 5.5;
+    // Crisp bright front goalposts & crossbar
+    ctx.lineWidth = 5.4;
     ctx.beginPath();
-    ctx.moveTo(lineX, topY);
-    ctx.lineTo(lineX, topY - lift);
-    ctx.lineTo(lineX, botY - lift);
-    ctx.lineTo(lineX, botY);
+    ctx.moveTo(fp0.x, fp0.y);
+    ctx.lineTo(fc0.x, fc0.y);
+    ctx.lineTo(fc1.x, fc1.y);
+    ctx.lineTo(fp1.x, fp1.y);
     ctx.stroke();
-
-    // Ground post base discs
-    ctx.fillStyle = '#ffffff';
-    for (const py of [topY, botY]) {
-      ctx.beginPath();
-      ctx.arc(lineX, py, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     ctx.restore();
   }

@@ -1,4 +1,4 @@
-// Application bootstrap: wires MatchEngine, MatchRenderer, MatchHud, InputController, AudioEngine, and fixed-timestep loop.
+// Application bootstrap: wires MatchEngine, MatchRenderer (2.5D Broadcast), MatchHud, InputController, and AudioEngine.
 
 import { PHYSICS } from './config.js';
 import { AudioEngine } from './audio.js';
@@ -15,8 +15,11 @@ function bootstrapGame() {
   const shot = params.get('shot');
 
   const audio = new AudioEngine();
-  const match = new MatchEngine(audio, { seed });
   const renderer = new MatchRenderer(canvas);
+  const match = new MatchEngine(audio, {
+    seed,
+    onGoalEruption: (team, color, rng) => renderer.triggerGoalEruption(team, color, rng),
+  });
 
   const input = new InputController(canvas, {
     onUserGesture: () => audio.unlock(),
@@ -39,6 +42,11 @@ function bootstrapGame() {
       input.resetCharges();
       match.startMatch(options);
     },
+    onGoldenGoal: () => {
+      audio.unlock();
+      input.resetCharges();
+      match.startGoldenGoal();
+    },
     onMuteToggle: () => {
       audio.unlock();
       audio.toggleMute();
@@ -51,11 +59,11 @@ function bootstrapGame() {
     },
   });
 
-  // Expose live state handle for deterministic browser verification and automated playtesting
   window.__AURALIS__ = { match, renderer, input, audio };
 
   if (shot) {
     applyShowcaseScene(match, input, shot, seed);
+    renderer.stepEffects(0.18, match);
     renderer.render(match, input, 1);
     hud.sync(input, audio.muted);
     return;
@@ -72,6 +80,7 @@ function bootstrapGame() {
     while (accumulator >= PHYSICS.fixedDt) {
       input.update(PHYSICS.fixedDt, (sx, sy) => renderer.screenToWorld(sx, sy));
       match.step(PHYSICS.fixedDt, input);
+      renderer.stepEffects(PHYSICS.fixedDt, match);
       accumulator -= PHYSICS.fixedDt;
     }
 

@@ -7,9 +7,10 @@
 **Auralis Cup — Floodlight Tactical Football** is a complete, original 6v6 soccer game built in zero-dependency vanilla ES modules, HTML5 Canvas 2D, and procedural Web Audio. It runs completely offline from static files under `game/` with zero network requests.
 
 ## Highlights
-- **True 2.5D Ball Physics**: gravity, turf bounce, inward-bending Magnus curl, rising top-corner shots, post/crossbar clangs, and spring-deformed goal nets.
-- **Tactical 6v6 Depth**: 4 original clubs (*Solaris FC*, *Crimson Vale*, *Cobalt Harbor*, *Verdant Athletic*), 3 formations (`2-2-1 Diamond`, `1-3-1 Press`, `3-1-1 Counter`), live mentality switching (`1`/`2`/`3`), 2nd-man pressing (`F`), stamina management, and angle-bisector diving goalkeepers.
-- **Broadcast Atmosphere**: Twilight floodlit *Estadio Auralis*, animated multi-tier cheering stands with Mexican waves, flashing LED perimeter boards, tactical pitch radar, procedural Web Audio stadium roar & whistles, and full-time statistics + goal timeline.
+- **2.5D Broadcast Perspective Stadium**: Trapezoid projected *Estadio Auralis* under twilight floodlights, cantilevered North grandstand, upright 3/4 athletes with patterned kits, outstretched airborne diving goalkeepers, and full 3D spring-deformed goal nets.
+- **True 2.5D Ball Physics**: Gravity, turf bounce, inward-bending Magnus curl, rising top-corner shots, post/crossbar clangs, and cinematic goal slow-motion micro-cuts.
+- **Tactical 6v6 Depth**: 4 original clubs (*Solaris FC*, *Crimson Vale*, *Cobalt Harbor*, *Verdant Athletic*), 3 formations (`2-2-1 Diamond`, `1-3-1 Press`, `3-1-1 Counter`), Give-and-Go one-two passes (`Shift + RMB/E`), live mentality switching (`1`/`2`/`3`), 2nd-man pressing (`F`), stamina management, and Golden Goal extra time.
+- **Living Crowd & Audio**: Tiered cheering stands with Mexican waves, giant waving club flags, ultras goal smoke flares, camera flashes, flashing LED perimeter boards, live broadcast commentary ticker, tactical radar, and procedural Web Audio stadium roar & whistles.
 
 ## Controls
 - **Move**: `WASD` or `Arrow Keys`

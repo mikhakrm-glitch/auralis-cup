@@ -3,7 +3,8 @@
 import { CLUBS, FORMATIONS, MENTALITIES, PITCH, PHYSICS, WORLD, getClubById } from './config.js';
 import { createSeededRng } from './random.js';
 import { createBall, createGoalNets, kickBall, separatePlayers, stepBallPhysics, stepGoalNets, clamp } from './physics.js';
-import { applyPlayerMovement, findBestPassTarget, findNearestInterceptor, updateGoalkeeperAI, updateOutfieldAI } from './ai.js';
+import { applyPlayerMovement, updateGoalkeeperAI, updateOutfieldAI } from './ai.js';
+import { findBestPassTarget, findNearestInterceptor } from './tactics.js';
 
 export class MatchEngine {
   constructor(audio, options = {}) {
@@ -45,6 +46,10 @@ export class MatchEngine {
     this.ledAlertTimer = 0;
     this.cameraShake = 0;
     this.hitStopTimer = 0;
+    this.slowMoTimer = 0;
+    this.isGoldenGoal = false;
+    this.commentary = 'Estadio Auralis under floodlights — ready for kickoff.';
+    this.onGoalEruption = options.onGoalEruption ?? null;
     this.banner = null;
     this.elapsedTime = 0;
 
@@ -74,6 +79,9 @@ export class MatchEngine {
     this.half = 1;
     this.matchClockSec = 0;
     this.stoppageAddedMin = 0;
+    this.isGoldenGoal = false;
+    this.slowMoTimer = 0;
+    this.commentary = `Kickoff at Estadio Auralis: ${this.homeClub.name} vs ${this.awayClub.name}!`;
     this.homeMentality = 'balanced';
     this.awayMentality = 'balanced';
     this.paused = false;
@@ -129,6 +137,7 @@ export class MatchEngine {
           stunTimer: 0,
           diveTimer: 0,
           diveDir: 1,
+          giveAndGoTimer: 0,
           celebrateTimer: 0,
           aiDecisionTimer: 0.25 + i * 0.08,
           goals: 0,
@@ -210,6 +219,13 @@ export class MatchEngine {
       return;
     }
 
+    // Brief cinematic slow-motion micro-cut right after a rising goal hits the net
+    let simDt = dt;
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+      simDt = dt * 0.38;
+    }
+
     // Title screen runs a lively live attract match in the background
     if (this.phase === 'title') {
       this.#stepAttractMode(dt);
@@ -255,8 +271,14 @@ export class MatchEngine {
 
     if (this.phase === 'goal') {
       this.phaseTimer -= dt;
-      this.#stepGoalCelebration(dt);
+      this.#stepGoalCelebration(simDt);
       if (this.phaseTimer <= 0) {
+        if (this.isGoldenGoal) {
+          this.phase = 'fulltime';
+          this.banner = null;
+          this.audio?.playWhistle('fulltime');
+          return;
+        }
         const concedingTeam = this.goals[this.goals.length - 1]?.team === 'home' ? 'away' : 'home';
         this.arrangeKickoff(concedingTeam);
         this.phase = 'kickoff';
@@ -306,6 +328,25 @@ export class MatchEngine {
     this.audio?.updateCrowdExcitement(this.crowdExcitement);
   }
 
+  startGoldenGoal() {
+    this.isGoldenGoal = true;
+    this.half = 3;
+    this.matchClockSec = 90 * 60;
+    this.stoppageAddedMin = 0;
+    for (const p of this.players) p.stamina = Math.min(100, p.stamina + 45);
+    this.arrangeKickoff('home');
+    this.phase = 'kickoff';
+    this.phaseTimer = 1.1;
+    this.commentary = 'GOLDEN GOAL EXTRA TIME — next goal wins the Auralis Cup!';
+    this.banner = {
+      kicker: 'EXTRA TIME · SUDDEN DEATH',
+      title: 'GOLDEN GOAL',
+      sub: 'Next goal wins the match!',
+      accent: '#f5b700',
+    };
+    this.audio?.playWhistle('short');
+  }
+
   executeShot(player, aimDx, aimDy, power) {
     const mag = Math.hypot(aimDx, aimDy) || 1;
     const nx = aimDx / mag;
@@ -350,11 +391,12 @@ export class MatchEngine {
 
     this.hitStopTimer = clampedPower > 0.65 ? 0.032 : 0.015;
     this.cameraShake = Math.max(this.cameraShake, 2.5 + clampedPower * 4.5);
+    this.commentary = `#${player.num} ${player.name} unleashes a ${clampedPower > 0.62 ? 'rising' : 'driven'} strike!`;
     this.spawnTurfBurst(this.ball.x, this.ball.y, 10, '#d9f99d');
     this.audio?.playKick(clampedPower, 0.8);
   }
 
-  executePass(player, targetX, targetY, weight, targetId = null, isThrough = false) {
+  executePass(player, targetX, targetY, weight, targetId = null, isThrough = false, triggerGiveAndGo = false) {
     const dx = targetX - player.x;
     const dy = targetY - player.y;
     const dist = Math.hypot(dx, dy) || 1;
@@ -362,7 +404,7 @@ export class MatchEngine {
     const ny = dy / dist;
 
     const speed = clamp(PHYSICS.passBaseSpeed + dist * 0.45 + weight * 150, PHYSICS.passBaseSpeed, PHYSICS.passMaxSpeed);
-    const vz = isThrough ? 78 : 16 + weight * 38;
+    const vz = isThrough ? 82 : 16 + weight * 38;
     const spinZ = isThrough ? (ny > 0 ? -0.45 : 0.45) : 0;
 
     kickBall(this.ball, {
@@ -378,6 +420,13 @@ export class MatchEngine {
     player.pickupLock = 0.24;
     player.facing = Math.atan2(ny, nx);
     player.passes += 1;
+    if (triggerGiveAndGo) {
+      player.giveAndGoTimer = 2.4;
+      this.commentary = `Give-and-go! #${player.num} ${player.name} passes and sprints into space!`;
+    } else if (isThrough) {
+      const receiver = this.players.find((p) => p.id === targetId);
+      this.commentary = `#${player.num} ${player.name} threads a curved through-ball${receiver ? ` for #${receiver.num} ${receiver.name}` : ''}!`;
+    }
 
     this.stats[player.team].passesAttempted += 1;
     this.spawnTurfBurst(this.ball.x, this.ball.y, 5, '#bef264');
@@ -573,6 +622,7 @@ export class MatchEngine {
       p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       p.pickupLock = Math.max(0, p.pickupLock - dt);
       p.stunTimer = Math.max(0, p.stunTimer - dt);
+      p.giveAndGoTimer = Math.max(0, (p.giveAndGoTimer || 0) - dt);
       if (p.tackleTimer > 0) {
         p.tackleTimer = Math.max(0, p.tackleTimer - dt);
         p.x = clamp(p.x + p.vx * dt, WORLD.left - 18, WORLD.right + 18);
@@ -632,10 +682,11 @@ export class MatchEngine {
             const opponents = this.players.filter((p) => p.team === 'away');
             const isThrough = action.power > 0.36;
             const target = findBestPassTarget(active, teammates, opponents, aim.x, aim.y, isThrough);
+            const triggerGiveAndGo = input.isSprinting();
             if (target) {
-              this.executePass(active, target.targetX, target.targetY, action.power, target.player.id, isThrough);
+              this.executePass(active, target.targetX, target.targetY, action.power, target.player.id, isThrough, triggerGiveAndGo);
             } else {
-              this.executePass(active, active.x + aim.x * 240, active.y + aim.y * 240, action.power, null, isThrough);
+              this.executePass(active, active.x + aim.x * 240, active.y + aim.y * 240, action.power, null, isThrough, triggerGiveAndGo);
             }
           } else {
             const nextPlayer = findNearestInterceptor(this.players, 'home', this.ball, active.id) ?? findNearestInterceptor(this.players, 'home', this.ball);
@@ -770,12 +821,14 @@ export class MatchEngine {
     });
 
     this.phase = 'goal';
-    this.phaseTimer = 2.55;
+    this.phaseTimer = 2.65;
+    this.slowMoTimer = 0.45;
     this.crowdWave = 1.0;
     this.crowdExcitement = 1.0;
     this.cameraShake = 11;
     this.ledAlertText = `GOAL! ${club.name.toUpperCase()} · ${scorer ? scorer.name.toUpperCase() : ''}`;
-    this.ledAlertTimer = 3.2;
+    this.ledAlertTimer = 3.4;
+    this.commentary = `GOAL! ${scorer ? `#${scorer.num} ${scorer.name}` : club.name} rifles a ${speedKmh} km/h ${shotHeightTag.toLowerCase()} into the net!`;
 
     this.banner = {
       kicker: `GOAL · ${club.name.toUpperCase()} · ${minute}'`,
@@ -785,6 +838,7 @@ export class MatchEngine {
     };
 
     this.spawnGoalConfetti(scoringTeam);
+    this.onGoalEruption?.(scoringTeam, club.primary, this.rng);
     this.audio?.playGoalRoar();
   }
 

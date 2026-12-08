@@ -27,6 +27,7 @@ export class MatchHud {
       mentalityPill: document.getElementById('mentality-pill'),
       btnMute: document.getElementById('btn-mute'),
       btnPause: document.getElementById('btn-pause'),
+      commentaryBar: document.getElementById('commentary-bar'),
 
       eventBanner: document.getElementById('event-banner'),
       eventKicker: document.getElementById('event-kicker'),
@@ -72,6 +73,7 @@ export class MatchHud {
       ftStatsRows: document.getElementById('ft-stats-rows'),
       ftTimeline: document.getElementById('ft-timeline'),
       ftMotm: document.getElementById('ft-motm'),
+      btnGoldenGoal: document.getElementById('btn-golden-goal'),
       btnRematch: document.getElementById('btn-rematch'),
       btnNewMatch: document.getElementById('btn-new-match'),
     };
@@ -86,6 +88,7 @@ export class MatchHud {
     const isPlayingHud = m.phase !== 'title' && m.phase !== 'fulltime';
 
     this.el.scorebug.classList.toggle('hidden', !isPlayingHud);
+    this.el.commentaryBar.classList.toggle('hidden', !isPlayingHud || !m.commentary);
     this.el.bottomHud.classList.toggle('hidden', !isPlayingHud);
     this.el.titleOverlay.classList.toggle('hidden', m.phase !== 'title');
     this.el.pauseOverlay.classList.toggle('hidden', !m.paused);
@@ -95,6 +98,7 @@ export class MatchHud {
 
     if (isPlayingHud) {
       this.#syncScorebug();
+      this.el.commentaryBar.textContent = m.commentary || '';
       this.#syncBottomHud(input);
       this.#syncBanner();
     } else {
@@ -119,7 +123,7 @@ export class MatchHud {
     this.el.awayCode.textContent = m.awayClub.code;
     this.el.homeScore.textContent = String(m.score.home);
     this.el.awayScore.textContent = String(m.score.away);
-    this.el.matchHalf.textContent = m.half === 1 ? '1ST' : '2ND';
+    this.el.matchHalf.textContent = m.half === 1 ? '1ST' : m.half === 2 ? '2ND' : 'ET';
     this.el.matchClock.textContent = m.getFormattedClock();
 
     if (m.stoppageAddedMin > 0) {
@@ -191,12 +195,15 @@ export class MatchHud {
     if (m.score.home > m.score.away) {
       this.el.ftVerdict.textContent = `${m.homeClub.name.toUpperCase()} VICTORY`;
       this.el.ftVerdict.style.color = '#34d399';
+      this.el.btnGoldenGoal?.classList.add('hidden');
     } else if (m.score.away > m.score.home) {
       this.el.ftVerdict.textContent = `${m.awayClub.name.toUpperCase()} VICTORY`;
       this.el.ftVerdict.style.color = '#f87171';
+      this.el.btnGoldenGoal?.classList.add('hidden');
     } else {
       this.el.ftVerdict.textContent = 'HONORS EVEN · FULL-TIME DRAW';
       this.el.ftVerdict.style.color = '#f5b700';
+      this.el.btnGoldenGoal?.classList.toggle('hidden', m.isGoldenGoal);
     }
 
     const totalPoss = Math.max(0.01, m.stats.home.possessionSec + m.stats.away.possessionSec);
@@ -367,6 +374,10 @@ export class MatchHud {
       this.match.paused = false;
       this.match.phase = 'title';
       this.match.banner = null;
+    });
+
+    this.el.btnGoldenGoal?.addEventListener('click', () => {
+      this.callbacks.onGoldenGoal?.();
     });
 
     this.el.btnRematch.addEventListener('click', () => {
