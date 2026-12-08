@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auralis Cup — Floodlight Tactical Football</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="viewport">
+    <canvas id="pitch-canvas" width="1280" height="720" aria-label="Auralis Cup Soccer Pitch"></canvas>
+
+    <!-- Broadcast Top Scorebug -->
+    <header id="scorebug" class="hud-panel hidden" aria-live="polite">
+      <div class="scorebug-league">AURALIS CUP</div>
+      <div class="scorebug-teams">
+        <div class="team-chip home-chip">
+          <span id="home-crest" class="mini-crest"></span>
+          <span id="home-code" class="team-code">SOL</span>
+          <span id="home-score" class="team-score">0</span>
+        </div>
+        <div class="score-divider">-</div>
+        <div class="team-chip away-chip">
+          <span id="away-score" class="team-score">0</span>
+          <span id="away-code" class="team-code">CRV</span>
+          <span id="away-crest" class="mini-crest"></span>
+        </div>
+      </div>
+      <div class="scorebug-clock">
+        <span id="match-half" class="half-badge">1ST</span>
+        <span id="match-clock" class="clock-digits">00:00</span>
+        <span id="stoppage-badge" class="stoppage-badge hidden">+2'</span>
+      </div>
+      <div class="scorebug-meta">
+        <span id="mentality-pill" class="mentality-pill">BALANCED</span>
+        <button id="btn-mute" class="icon-btn" type="button" title="Toggle Audio (M)">SFX ON</button>
+        <button id="btn-pause" class="icon-btn" type="button" title="Pause / Tactics (P)">PAUSE</button>
+      </div>
+    </header>
+
+    <!-- Dynamic Match Banner (Kickoff / Goal / Halftime / Set Piece) -->
+    <section id="event-banner" class="event-banner hidden" aria-live="assertive">
+      <div id="event-kicker" class="event-kicker">ESTADIO AURALIS</div>
+      <div id="event-title" class="event-title">GOAL!</div>
+      <div id="event-sub" class="event-sub"></div>
+    </section>
+
+    <!-- Bottom HUD Strip: Active Player Stamina, Controls & Momentum -->
+    <footer id="bottom-hud" class="bottom-hud hidden">
+      <div id="player-card" class="player-card">
+        <div class="player-card-top">
+          <span id="active-num" class="player-num">#9</span>
+          <span id="active-name" class="player-name">V. KOVAC</span>
+          <span id="active-role" class="player-role">ST</span>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">STAMINA</span>
+          <div class="meter-track"><div id="stamina-fill" class="meter-fill stamina-fill"></div></div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">SHOT / LOFT</span>
+          <div class="meter-track"><div id="charge-fill" class="meter-fill charge-fill"></div></div>
+        </div>
+      </div>
+
+      <div id="controls-bar" class="controls-bar">
+        <span><kbd>WASD</kbd> Move</span>
+        <span><kbd>Mouse</kbd> Aim</span>
+        <span><kbd>LMB</kbd>/<kbd>Space</kbd> Shoot · Tackle</span>
+        <span><kbd>RMB</kbd>/<kbd>E</kbd> Pass · Switch</span>
+        <span><kbd>Q</kbd> Loft Cross</span>
+        <span><kbd>Shift</kbd> Sprint</span>
+        <span><kbd>F</kbd> 2nd Press</span>
+        <span><kbd>1-3</kbd> Tactics</span>
+      </div>
+
+      <div id="possession-card" class="possession-card">
+        <div class="poss-header">
+          <span id="poss-home-label">SOL 54%</span>
+          <span class="poss-title">POSSESSION</span>
+          <span id="poss-away-label">46% CRV</span>
+        </div>
+        <div class="poss-bar-track">
+          <div id="poss-home-bar" class="poss-home-bar" style="width: 54%"></div>
+        </div>
+        <div class="poss-shots">
+          <span id="shots-home-label">Shots: 0 (0)</span>
+          <span id="shots-away-label">Shots: 0 (0)</span>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Pre-Match / Club & Tactics Selection Overlay -->
+    <section id="title-overlay" class="modal-overlay">
+      <div class="tactics-modal">
+        <div class="modal-header">
+          <div class="brand-badge">ESTADIO AURALIS · FLOODLIGHT SERIES</div>
+          <h1 class="game-title">AURALIS CUP</h1>
+          <p class="game-subtitle">Tactical 6v6 floodlight football. Shape passing moves, manage stamina, curl rising strikes into the top corner.</p>
+        </div>
+
+        <div class="setup-grid">
+          <div class="setup-card">
+            <h2 class="setup-heading">YOUR CLUB (HOME)</h2>
+            <div id="home-club-list" class="club-list"></div>
+          </div>
+
+          <div class="setup-card">
+            <h2 class="setup-heading">OPPONENT (AWAY)</h2>
+            <div id="away-club-list" class="club-list"></div>
+          </div>
+
+          <div class="setup-card">
+            <h2 class="setup-heading">MATCH TACTICS</h2>
+            <div class="option-group">
+              <label class="option-label">Formation</label>
+              <div id="formation-picker" class="pill-row"></div>
+            </div>
+            <div class="option-group">
+              <label class="option-label">AI Difficulty</label>
+              <div id="difficulty-picker" class="pill-row"></div>
+            </div>
+            <div class="option-group">
+              <label class="option-label">Match Length</label>
+              <div id="duration-picker" class="pill-row"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-preview">
+          <div class="ctrl-item"><strong>Move &amp; Aim</strong><span>WASD / Arrows + Mouse Cursor</span></div>
+          <div class="ctrl-item"><strong>Rising Shot / Tackle</strong><span>Hold Left Click or Space</span></div>
+          <div class="ctrl-item"><strong>Pass / Through / Switch</strong><span>Right Click or E (Hold = Lead)</span></div>
+          <div class="ctrl-item"><strong>Loft Cross · Press · Sprint</strong><span>Q Loft · F 2nd-Man Press · Shift Sprint</span></div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-kickoff" class="primary-btn" type="button">KICK OFF MATCH</button>
+          <button id="btn-demo" class="secondary-btn" type="button">SPECTATE AI EXHIBITION</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pause-overlay" class="modal-overlay hidden">
+      <div class="compact-modal">
+        <div class="brand-badge">MATCH PAUSED</div>
+        <h2 class="modal-title">TOUCHLINE TACTICS</h2>
+        <div class="option-group">
+          <label class="option-label">Live Mentality</label>
+          <div id="pause-mentality-picker" class="pill-row"></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-resume" class="primary-btn" type="button">RESUME MATCH</button>
+          <button id="btn-restart" class="secondary-btn" type="button">RESTART</button>
+          <button id="btn-quit" class="ghost-btn" type="button">CLUB SELECT</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Time Summary Overlay -->
+    <section id="fulltime-overlay" class="modal-overlay hidden">
+      <div class="summary-modal">
+        <div class="brand-badge" id="ft-badge">FULL TIME · 90:00 · ESTADIO AURALIS</div>
+        <div class="ft-scoreboard">
+          <div class="ft-team">
+            <span id="ft-home-crest" class="ft-crest"></span>
+            <span id="ft-home-name" class="ft-team-name">SOLARIS FC</span>
+          </div>
+          <div class="ft-score-box">
+            <span id="ft-home-score">0</span>
+            <span class="ft-dash">:</span>
+            <span id="ft-away-score">0</span>
+          </div>
+          <div class="ft-team">
+            <span id="ft-away-name" class="ft-team-name">CRIMSON VALE</span>
+            <span id="ft-away-crest" class="ft-crest"></span>
+          </div>
+        </div>
+        <div id="ft-verdict" class="ft-verdict">SOLARIS FC VICTORY</div>
+
+        <div class="summary-columns">
+          <div class="stats-panel">
+            <h3 class="panel-heading">MATCH STATISTICS</h3>
+            <div id="ft-stats-rows" class="stats-rows"></div>
+          </div>
+          <div class="timeline-panel">
+            <h3 class="panel-heading">GOAL TIMELINE &amp; MOTM</h3>
+            <div id="ft-timeline" class="goal-timeline"></div>
+            <div id="ft-motm" class="motm-card"></div>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-rematch" class="primary-btn" type="button">PLAY REMATCH</button>
+          <button id="btn-new-match" class="secondary-btn" type="button">CHANGE CLUBS &amp; TACTICS</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
